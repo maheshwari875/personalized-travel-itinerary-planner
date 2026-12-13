@@ -14,13 +14,21 @@ SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")
 GROQ_MODEL = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
 FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")
+# Vercel gives every deployment its own URL (…-<hash>-<team>.vercel.app), so an exact-match
+# list breaks on preview deployments. This regex covers all deployments of this project.
+FRONTEND_ORIGIN_REGEX = os.getenv(
+    "FRONTEND_ORIGIN_REGEX",
+    r"https://personalized-travel-itinerary-planner-frontend(-[a-z0-9-]+)?\.vercel\.app",
+)
 
 app = FastAPI(title="Personalized Travel Itinerary Planner API", version="1.0.0")
-origins = [x.strip() for x in FRONTEND_ORIGIN.split(",") if x.strip()]
+# Origins never have a trailing slash; a stray "/" in the env var silently breaks CORS.
+origins = [x.strip().rstrip("/") for x in FRONTEND_ORIGIN.split(",") if x.strip()]
 origins += ["http://localhost:5173", "http://127.0.0.1:5173"]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(set(origins)),
+    allow_origin_regex=FRONTEND_ORIGIN_REGEX or None,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
