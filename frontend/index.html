@@ -8,6 +8,18 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      window.addEventListener('error', function (e) {
+        var r = document.getElementById('root');
+        if (r && !r.hasChildNodes()) {
+          var p = document.createElement('pre');
+          p.style.cssText = 'padding:20px;color:red;white-space:pre-wrap';
+          var t = e.target && (e.target.src || e.target.href);
+          p.textContent = t ? 'Failed to load: ' + t : 'Startup error: ' + (e.message || 'unknown');
+          r.appendChild(p);
+        }
+      }, true);
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
