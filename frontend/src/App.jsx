@@ -3,6 +3,15 @@ import { supabase, supabaseReady } from './supabase'
 import { MapPin, CalendarDays, Wallet, Users, Sparkles, Compass, Bookmark, LogIn, LogOut, Trash2, Plane, Clock3, ArrowRight, Menu, X } from 'lucide-react'
 
 const API = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '')
+const isLocalHost = ['localhost', '127.0.0.1'].includes(window.location.hostname)
+// On a deployed site the localhost fallback can never work, so say what is actually wrong.
+const apiProblem = () => (!import.meta.env.VITE_API_URL && !isLocalHost)
+  ? 'The backend URL is not configured. In Vercel, set VITE_API_URL to your Render backend URL (https://…) and redeploy.'
+  : ''
+// FastAPI returns detail as a string, or as an array of objects for validation errors.
+const detailText = (d, fallback) => Array.isArray(d)
+  ? d.map(x => x.msg || String(x)).join('; ')
+  : (typeof d === 'string' && d) || fallback
 const fallbackPhotos = [
   'https://images.unsplash.com/photo-1501785888041-af3ef285b470?w=1000',
   'https://images.unsplash.com/photo-1516483638261-f4dbaf036963?w=1000',
@@ -58,6 +67,7 @@ function App() {
   }
 
   async function loadTrips() {
+    if (apiProblem()) { setError(apiProblem()); return }
     try {
       const r = await fetch(`${API}/api/trips`, { headers: { Authorization: `Bearer ${session.access_token}` } })
       if (!r.ok) throw new Error('Could not load saved trips.')
@@ -72,6 +82,7 @@ function App() {
   async function generate(e) {
     e.preventDefault(); setError(''); setNotice(''); setItinerary([])
     if (!destination.trim()) { setError('Please enter a destination.'); return }
+    if (apiProblem()) { setError(apiProblem()); return }
     setLoading(true)
     try {
       const response = await fetch(`${API}/api/itinerary`, {
@@ -81,7 +92,7 @@ function App() {
           interests, pace, notes })
       })
       const data = await response.json()
-      if (!response.ok) throw new Error(data.detail || 'Unable to generate itinerary.')
+      if (!response.ok) throw new Error(detailText(data.detail, 'Unable to generate itinerary.'))
       setItinerary(data.itinerary || []); setSource(data.source || 'demo'); setNotice(data.notice || '')
       setTab('itinerary')
     } catch (e) { setError(`${e.message} Check that the backend is running and VITE_API_URL is correct.`) }
@@ -90,6 +101,7 @@ function App() {
 
   async function saveTrip() {
     if (!session?.access_token) { setError('Sign in with Supabase to save trips to your account.'); return }
+    if (apiProblem()) { setError(apiProblem()); return }
     try {
       const response = await fetch(`${API}/api/trips`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
@@ -98,7 +110,7 @@ function App() {
           travel_style: style, preferences: { travelers, interests, pace, notes }, itinerary })
       })
       const data = await response.json()
-      if (!response.ok) throw new Error(data.detail || 'Could not save trip.')
+      if (!response.ok) throw new Error(detailText(data.detail, 'Could not save trip.'))
       await loadTrips(); setNotice('Trip saved to your Supabase account.')
     } catch (e) { setError(e.message) }
   }
@@ -137,9 +149,9 @@ function App() {
           <section className="panel form-panel"><div className="panel-heading"><div><span className="step-label">01 / YOUR TRIP</span><h2>Let’s get the details</h2><p>A few details help us shape a trip that feels like yours.</p></div><div className="panel-icon"><MapPin/></div></div>
             <form onSubmit={generate}>
               <label>Where do you want to go?<div className="input-wrap"><MapPin size={18}/><input value={destination} onChange={e=>setDestination(e.target.value)} placeholder="e.g. Kyoto, Japan" required/></div></label>
-              <div className="two-col"><label>Departure date<div className="input-wrap"><CalendarDays size={17}/><input type="date" value={startDate} onChange={e=>setStartDate(e.target.value)}/></div></label><label>Return date<div className="input-wrap"><CalendarDays size={17}/><input type="date" value={endDate} onChange={e=>setEndDate(e.target.value)}/></div></label></div>
+              <div className="two-col"><label>Departure date<div className="input-wrap"><CalendarDays size={17}/><input type="date" value={startDate} onChange={e=>setStartDate(e.target.value)}/></div></label><label>Return date<div className="input-wrap"><CalendarDays size={17}/><input type="date" min={startDate || undefined} value={endDate} onChange={e=>setEndDate(e.target.value)}/></div></label></div>
               <div className="two-col"><label>Approx. budget (₹)<div className="input-wrap"><Wallet size={17}/><input type="number" min="0" value={budget} onChange={e=>setBudget(e.target.value)} placeholder="15000"/></div></label><label>Travellers<div className="input-wrap"><Users size={17}/><select value={travelers} onChange={e=>setTravelers(e.target.value)}>{[1,2,3,4,5,6,7,8,9,10].map(n=><option key={n} value={n}>{n} {n===1?'person':'people'}</option>)}</select></div></label></div>
-              <div className="two-col"><label>Travel style<select className="plain-select" value={style} onChange={e=>setStyle(e.target.value)}>{['Balanced','Budget-friendly','Luxury','Adventure','Cultural','Romantic','Family'].map(x=><option>{x}</option>)}</select></label><label>Preferred pace<select className="plain-select" value={pace} onChange={e=>setPace(e.target.value)}>{['Relaxed','Moderate','Packed'].map(x=><option>{x}</option>)}</select></label></div>
+              <div className="two-col"><label>Travel style<select className="plain-select" value={style} onChange={e=>setStyle(e.target.value)}>{['Balanced','Budget-friendly','Luxury','Adventure','Cultural','Romantic','Family'].map(x=><option key={x}>{x}</option>)}</select></label><label>Preferred pace<select className="plain-select" value={pace} onChange={e=>setPace(e.target.value)}>{['Relaxed','Moderate','Packed'].map(x=><option key={x}>{x}</option>)}</select></label></div>
               <label>What are you interested in?</label><div className="chips">{interestsList.map(item=><button type="button" key={item} className={`chip ${interests.includes(item)?'selected':''}`} onClick={()=>toggleInterest(item)}>{item}</button>)}</div>
               <label>Anything else we should know?<textarea value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Accessibility needs, must-see places, food preferences…"/></label>
               <button className="primary-button" disabled={loading}>{loading ? 'Creating your itinerary…' : <><Sparkles size={18}/> Generate my itinerary <ArrowRight size={17}/></>}</button>
@@ -148,7 +160,7 @@ function App() {
           <section className="side-column"><div className="photo-card"><img src={fallbackPhotos[0]} alt="Mountain lake travel inspiration"/><div className="photo-overlay"><span>FIND YOUR ELSEWHERE</span><h3>The best trips<br/>feel like you.</h3></div></div><div className="tip-card"><div className="tip-icon"><Sparkles size={18}/></div><div><b>A little travel wisdom</b><p>Leave a little room in your schedule for the unexpected. The best memories rarely need a timetable.</p></div></div><div className="mini-stats"><div><b>01</b><span>Tell us what you love</span></div><div><b>02</b><span>Get a day-by-day plan</span></div><div><b>03</b><span>Make it your own</span></div></div></section>
         </div>}
         {tab === 'itinerary' && <section className="panel itinerary-panel"><div className="itinerary-head"><div><span className="step-label">YOUR PERSONAL PLAN</span><h2>{destination ? `${destination}, your way` : 'Your itinerary'}</h2><p>{source === 'groq' ? 'AI-generated with Groq' : 'Preview itinerary — add a Groq key for AI-powered plans'}</p></div>{itinerary.length>0 && <button className="primary-button compact" onClick={saveTrip}><Bookmark size={16}/> Save trip</button>}</div>
-          {itinerary.length===0 ? <div className="empty-state"><Compass size={40}/><h3>Your next adventure starts here</h3><p>Build a trip to see your personalized day-by-day plan.</p><button className="secondary-button" onClick={()=>setTab('planner')}>Build a trip</button></div> : <><div className="summary-strip"><span><MapPin size={16}/>{destination}</span><span><CalendarDays size={16}/>{startDate || 'Dates flexible'}</span><span><Wallet size={16}/>Est. activity cost ₹{totalEstimate.toLocaleString('en-IN')}</span></div>{itinerary.map(day=><div className="day-card" key={day.day}><div className="day-title"><div className="day-number">0{day.day}</div><div><span>DAY {day.day}</span><h3>{day.theme}</h3></div></div><div className="activities">{(day.activities||[]).map((a,i)=><div className="activity" key={i}><div className="activity-time"><Clock3 size={14}/>{a.time}</div><div className="activity-main"><b>{a.name}</b><p>{a.description}</p><small>{a.type}</small></div><div className="activity-cost">₹{Number(a.estimated_cost||0).toLocaleString('en-IN')}</div></div>)}</div></div>)}</>}</section>}
+          {itinerary.length===0 ? <div className="empty-state"><Compass size={40}/><h3>Your next adventure starts here</h3><p>Build a trip to see your personalized day-by-day plan.</p><button className="secondary-button" onClick={()=>setTab('planner')}>Build a trip</button></div> : <><div className="summary-strip"><span><MapPin size={16}/>{destination}</span><span><CalendarDays size={16}/>{startDate || 'Dates flexible'}</span><span><Wallet size={16}/>Est. activity cost ₹{totalEstimate.toLocaleString('en-IN')}</span></div>{itinerary.map(day=><div className="day-card" key={day.day}><div className="day-title"><div className="day-number">{String(day.day).padStart(2, '0')}</div><div><span>DAY {day.day}</span><h3>{day.theme}</h3></div></div><div className="activities">{(day.activities||[]).map((a,i)=><div className="activity" key={i}><div className="activity-time"><Clock3 size={14}/>{a.time}</div><div className="activity-main"><b>{a.name}</b><p>{a.description}</p><small>{a.type}</small></div><div className="activity-cost">₹{Number(a.estimated_cost||0).toLocaleString('en-IN')}</div></div>)}</div></div>)}</>}</section>}
         {tab === 'saved' && <section className="panel"><div className="panel-heading"><div><span className="step-label">YOUR COLLECTION</span><h2>Saved adventures</h2><p>Trips saved to your Supabase account.</p></div><Bookmark className="panel-icon"/></div>{!session ? <div className="auth-box"><h3>Sign in to see your saved trips</h3><AuthForm {...{authMode,setAuthMode,email,setEmail,password,setPassword,authMessage,authSubmit}}/></div> : savedTrips.length===0 ? <div className="empty-state"><Bookmark size={38}/><h3>No saved trips yet</h3><p>Generate an itinerary and save it to your collection.</p><button className="secondary-button" onClick={()=>setTab('planner')}>Plan a trip</button></div> : <div className="saved-grid">{savedTrips.map(trip=><article className="saved-card" key={trip.id}><img src={fallbackPhotos[1]} alt="Travel destination"/><div><span className="step-label">SAVED TRIP</span><h3>{trip.title}</h3><p><MapPin size={14}/>{trip.destination}</p><button className="delete-button" onClick={()=>deleteTrip(trip.id)}><Trash2 size={15}/> Delete</button></div></article>)}</div>}</section>}
         <footer>WANDERWISE <span>•</span> Thoughtful journeys start here.</footer>
       </div>
